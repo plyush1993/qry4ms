@@ -22,6 +22,7 @@ library(shinycssloaders)
 library(Rdisop)
 library(InterpretMSSpectrum)
 library(MsCoreUtils)
+library(ggrepel)
 
 data(isotopes, package = "enviPat")
 
@@ -167,6 +168,14 @@ div(
       radioButtons("plot_engine", "Plot Style:", 
                    choices = c("Static" = "static", "Interactive" = "plotly"), 
                    inline = TRUE),
+      conditionalPanel(
+        condition = "input.plot_engine == 'static'",
+        numericInput(
+          "spectrum_label_n",
+          "Number of labeled peaks (per spectrum):",
+          value = 10, min = 0, step = 1
+        )
+      ),
       textInput("compound_name", "Compound name / file basename:",
                 value = "Compound_X"),
       numericInput("parent_mass", "Parent mass (m/z):",
@@ -940,6 +949,15 @@ ms1_filtered <- reactive({
   return(df)
 })
 
+  top_label_peaks <- function(df, intensity_col = "intensity") {
+  n <- input$spectrum_label_n
+  if (is.null(n) || !is.finite(n)) n <- 10L
+  n <- max(0L, as.integer(n))
+
+  idx <- order(abs(df[[intensity_col]]), decreasing = TRUE)
+  df[head(idx, n), , drop = FALSE]
+}  
+  
   mirror_data_prep <- reactive({
   df_s <- ms2_for_mirror()
   validate(need(nrow(df_s) > 0, "MS2 spectrum has no peaks to show in mirror plot."))
@@ -1073,6 +1091,22 @@ ms1_filtered <- reactive({
     validate(need(nrow(df) > 0, "No MS1 peaks to plot."))
     ggplot(df, aes(x = mz, y = intensity)) +
       geom_segment(aes(xend = mz, y = 0, yend = intensity)) +
+      ggrepel::geom_text_repel(
+        data = top_label_peaks(df),
+  aes(label = sprintf("%.4f", mz)),
+  size = 3.5,
+  box.padding = 0.4,
+  point.padding = 0.2,
+  min.segment.length = 0,
+  max.overlaps = Inf,
+  nudge_y = 0.04 * max(df$intensity),
+  ylim = c(0, NA),
+  seed = 123,
+  show.legend = FALSE
+) +
+scale_y_continuous(
+  expand = expansion(mult = c(0.02, 0.18))
+) +
       labs(x = "m/z", y = "Intensity", title = "MS1 spectrum") +
       theme_minimal(base_size = 16)
   })
@@ -1098,6 +1132,22 @@ ms1_filtered <- reactive({
     validate(need(nrow(df) > 0, "No MS2 peaks to plot."))
     ggplot(df, aes(x = mz, y = intensity)) +
       geom_segment(aes(xend = mz, y = 0, yend = intensity)) +
+      ggrepel::geom_text_repel(
+        data = top_label_peaks(df),
+  aes(label = sprintf("%.4f", mz)),
+  size = 3.5,
+  box.padding = 0.4,
+  point.padding = 0.2,
+  min.segment.length = 0,
+  max.overlaps = Inf,
+  nudge_y = 0.04 * max(df$intensity),
+  ylim = c(0, NA),
+  seed = 123,
+  show.legend = FALSE
+) +
+scale_y_continuous(
+  expand = expansion(mult = c(0.02, 0.18))
+) +
       labs(x = "m/z", y = "Intensity", title = "MS2 spectrum") +
       theme_minimal(base_size = 16)
   })
@@ -1239,17 +1289,73 @@ ms1_filtered <- reactive({
   output$mirror_plot_static <- renderPlot({
   df_all <- mirror_data_prep()
 
-  ggplot(df_all, aes(x = mz, xend = mz, y = 0, yend = rel, color = type, alpha = alpha_val)) +
+  ggplot(
+    df_all,
+    aes(
+      x = mz, xend = mz,
+      y = 0, yend = rel,
+      color = type, alpha = alpha_val
+    )
+  ) +
     geom_segment(size = 0.8) +
+    ggrepel::geom_text_repel(
+      data = top_label_peaks(
+  df_all[df_all$type == "Sample", , drop = FALSE],
+  intensity_col = "rel"
+),
+      aes(
+        x = mz, y = rel,
+        label = sprintf("%.4f", mz),
+        color = type, alpha = alpha_val
+      ),
+      inherit.aes = FALSE,
+      size = 3.5,
+      box.padding = 0.4,
+      point.padding = 0.2,
+      min.segment.length = 0,
+      max.overlaps = Inf,
+      nudge_y = 4,
+      ylim = c(0, NA),
+      seed = 123,
+      show.legend = FALSE
+    ) +
+    ggrepel::geom_text_repel(
+      data = top_label_peaks(
+  df_all[df_all$type == "Reference", , drop = FALSE],
+  intensity_col = "rel"
+),
+      aes(
+        x = mz, y = rel,
+        label = sprintf("%.4f", mz),
+        color = type, alpha = alpha_val
+      ),
+      inherit.aes = FALSE,
+      size = 3.5,
+      box.padding = 0.4,
+      point.padding = 0.2,
+      min.segment.length = 0,
+      max.overlaps = Inf,
+      nudge_y = -4,
+      ylim = c(NA, 0),
+      seed = 123,
+      show.legend = FALSE
+    ) +
     scale_color_manual(
       name = "Spectrum",
       values = c("Sample" = "#104E8B", "Reference" = "#8B1A1A")
     ) +
     scale_alpha_identity() +
-    scale_y_continuous("Relative intensity (%)", labels = abs) +
+    scale_y_continuous(
+      "Relative intensity (%)",
+      labels = abs,
+      expand = expansion(mult = c(0.18, 0.18))
+    ) +
     labs(
       x = "m/z",
-      title = paste0("Mirror spectrum | match tolerance: ", sim_match_tolerance()$label)
+      title = paste0(
+        "Mirror spectrum | match tolerance: ",
+        sim_match_tolerance()$label
+      )
     ) +
     theme_minimal(base_size = 16) +
     theme(legend.position = "bottom")
