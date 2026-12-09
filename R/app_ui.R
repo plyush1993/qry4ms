@@ -149,6 +149,14 @@ div(
       radioButtons("plot_engine", "Plot Style:",
                    choices = c("Static" = "static", "Interactive" = "plotly"),
                    inline = TRUE),
+      conditionalPanel(
+        condition = "input.plot_engine == 'static'",
+        numericInput(
+          "spectrum_label_n",
+          "Number of labeled peaks (per spectrum):",
+          value = 10, min = 0, step = 1
+        )
+      ),
       textInput("compound_name", "Compound name / file basename:",
                 value = "Compound_X"),
       numericInput("parent_mass", "Parent mass (m/z):",
