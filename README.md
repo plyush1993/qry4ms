@@ -42,7 +42,7 @@ qry4ms::run_qry4ms()
 <br>
 
 > [!IMPORTANT]
->The [App's script](https://github.com/plyush1993/qry4ms/blob/main/app.R) was compiled using [R version 4.1.2](https://cran.r-project.org/bin/windows/base/old/4.1.2/) 
+>The [App's script](https://github.com/plyush1993/qry4ms/blob/main/app.R) was compiled using [R version 4.5.0](https://cran.r-project.org/bin/windows/base/old/4.5.0/) 
 <br>
 
 ### Contact :mailbox_with_mail:
