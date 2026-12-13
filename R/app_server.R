@@ -1128,7 +1128,7 @@ adduct_list <- reactive({
 
   if (input$adduct_source == "metabocensor") {
 
-    path <- "www/adducts.csv"
+    path <- system.file("www", "adducts.csv", package = "qry4ms")
 
   } else if (input$adduct_source == "custom") {
 
