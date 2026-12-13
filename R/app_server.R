@@ -1121,6 +1121,99 @@ scale_y_continuous(
     showNotification("Neutral mass copied to clipboard!", type = "message", duration = 3)
   })
 
+  # --- Read MetaboCensoR or custom adduct list ---
+adduct_list <- reactive({
+
+  req(input$adduct_source, input$charge)
+
+  if (input$adduct_source == "metabocensor") {
+
+    path <- "www/adducts.csv"
+
+  } else if (input$adduct_source == "custom") {
+
+    validate(
+      need(
+        !is.null(input$custom_adduct_file),
+        "Please upload an adduct list."
+      )
+    )
+
+    path <- input$custom_adduct_file$datapath
+
+  } else {
+    return(NULL)
+  }
+
+  df <- tryCatch(
+    read.csv(
+      path,
+      stringsAsFactors = FALSE,
+      check.names = FALSE,
+      fileEncoding = "UTF-8-BOM"
+    ),
+    error = function(e) NULL
+  )
+
+  validate(
+    need(!is.null(df), "Unable to read the adduct CSV file.")
+  )
+
+  names(df) <- trimws(names(df))
+
+  required_cols <- c("Name", "Charge", "Mult", "Mass")
+
+  validate(
+    need(
+      all(required_cols %in% names(df)),
+      "Adduct CSV must contain Name, Charge, Mult and Mass columns."
+    )
+  )
+
+  df$Name <- trimws(as.character(df$Name))
+  df$Charge <- suppressWarnings(as.numeric(df$Charge))
+  df$Mult <- suppressWarnings(as.numeric(df$Mult))
+  df$Mass <- suppressWarnings(as.numeric(df$Mass))
+
+  # Remove invalid definitions
+  df <- df[
+    !is.na(df$Name) &
+      nzchar(df$Name) &
+      is.finite(df$Charge) &
+      df$Charge != 0 &
+      is.finite(df$Mult) &
+      df$Mult > 0 &
+      is.finite(df$Mass),
+    , drop = FALSE
+  ]
+
+  # Select polarity
+  pol <- if (input$charge > 0) "positive" else "negative"
+
+  if ("Ion_mode" %in% names(df)) {
+
+    df$Ion_mode <- tolower(trimws(as.character(df$Ion_mode)))
+
+    df <- df[df$Ion_mode %in% pol, , drop = FALSE]
+
+  } else {
+
+    df <- df[
+      sign(df$Charge) == sign(input$charge),
+      , drop = FALSE
+    ]
+  }
+
+  validate(
+    need(
+      nrow(df) > 0,
+      paste0("No valid adducts found for ", pol, " mode.")
+    )
+  )
+
+  df
+})
+
   # Generate the Adduct Table with custom sorting
   output$adduct_table <- renderDT({
     req(input$parent_mass, input$charge)
@@ -1128,36 +1221,69 @@ scale_y_continuous(
     m <- neutral_mass()
     pol <- if (input$charge > 0) "positive" else "negative"
 
-    # 1. Get all adduct names
-    adds <- MetaboCoreUtils::adductNames(polarity = pol)
+    req(input$adduct_source)
 
-    # 2. Calculate m/z values (returns a matrix)
-    res_matrix <- MetaboCoreUtils::mass2mz(m, adduct = adds)
+if (input$adduct_source == "metabocoreutils") {
 
-    # 3. Parse adduct properties safely
-    # Extract 'n' (number of Ms): look for digit immediately after '['
-    mult_raw <- gsub("^\\[(\\d+)?M.*", "\\1", adds)
-    mult <- as.numeric(mult_raw)
-    mult[mult_raw == "" | is.na(mult)] <- 1  # Default to 1M if empty or NA
+  # --- Original MetaboCoreUtils calculation ---
 
-    # Extract charge 'z': look for digits before the final + or -
-    # We use a capture group that handles both [M+H]+ (empty) and [M+2H]2+ (2)
-    z_raw <- gsub("^.*\\](\\d+)?[+-]$", "\\1", adds)
-    z_val <- as.numeric(z_raw)
-    z_val[z_raw == "" | is.na(z_val)] <- 1 # Default to charge 1 if empty or NA
+  adds <- MetaboCoreUtils::adductNames(polarity = pol)
 
-    # 4. Build the data frame
-    df_adducts <- data.frame(
-      Adduct = adds,
-      mz = as.numeric(res_matrix[1, ]),
-      z = z_val,
-      n = mult,
-      stringsAsFactors = FALSE
-    )
+  res_matrix <- MetaboCoreUtils::mass2mz(
+    m,
+    adduct = adds
+  )
 
-    # 5. Advanced Sorting:
-    # First by Number of Ms (n), then by Charge (z), then by m/z
-    df_adducts <- df_adducts[order(df_adducts$n, df_adducts$z, df_adducts$mz), ]
+  # Number of molecules
+  mult_raw <- gsub("^\\[(\\d+)?M.*", "\\1", adds)
+
+  mult <- suppressWarnings(as.numeric(mult_raw))
+  mult[mult_raw == "" | is.na(mult)] <- 1
+
+  # Absolute charge
+  z_raw <- gsub("^.*\\](\\d+)?[+-]$", "\\1", adds)
+
+  z_val <- suppressWarnings(as.numeric(z_raw))
+  z_val[z_raw == "" | is.na(z_val)] <- 1
+
+  df_adducts <- data.frame(
+    Adduct = adds,
+    mz = as.numeric(res_matrix[1, ]),
+    z = z_val,
+    n = mult,
+    stringsAsFactors = FALSE
+  )
+
+} else {
+
+  # --- MetaboCensoR or custom adduct list ---
+
+  add_def <- adduct_list()
+
+  df_adducts <- data.frame(
+    Adduct = add_def$Name,
+
+    mz = (add_def$Mult * m) /
+      abs(add_def$Charge) + add_def$Mass,
+
+    z = abs(add_def$Charge),
+    n = add_def$Mult,
+
+    stringsAsFactors = FALSE
+  )
+}
+
+# Remove nonphysical m/z values
+df_adducts <- df_adducts[
+  is.finite(df_adducts$mz) & df_adducts$mz > 0,
+  , drop = FALSE
+]
+
+# Sort by number of molecules, charge and m/z
+df_adducts <- df_adducts[
+  order(df_adducts$n, df_adducts$z, df_adducts$mz),
+  , drop = FALSE
+]
 
     datatable(
     df_adducts,

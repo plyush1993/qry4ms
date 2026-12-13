@@ -416,12 +416,56 @@ div(
         tabPanel("Adduct Calculator",
          br(),
          wellPanel(
-           radioButtons("input_type", "Parent mass is:",
-                        choices = c("Adduct (M+H / M-H)" = "adduct",
-                                    "Neutral mass (M)" = "neutral"),
-                        inline = TRUE),
-          helpText("Parent mass & Charge for Adduct type are defined in the left sidebar. Calculation is based on the MetaboCoreUtils R package.")
-         ),
+  radioButtons(
+    "input_type", "Parent mass is:",
+    choices = c(
+      "Adduct (M+H / M-H)" = "adduct",
+      "Neutral mass (M)" = "neutral"
+    ),
+    inline = TRUE
+  ),
+
+  radioButtons(
+    "adduct_source", "Adduct list:",
+    choices = c(
+      "MetaboCoreUtils" = "metabocoreutils",
+      "MetaboCensoR" = "metabocensor",
+      "Custom CSV" = "custom"
+    ),
+    selected = "metabocensor",
+    inline = TRUE
+  ),
+
+  conditionalPanel(
+    condition = "input.adduct_source == 'custom'",
+
+    fileInput(
+      "custom_adduct_file",
+      "Upload adduct list (CSV):",
+      accept = ".csv"
+    ),
+
+    helpText(
+      "Required columns: Name, Charge, Mult, Mass. ",
+      "Optional column: Ion_mode (positive or negative).",
+      HTML("<i class='fa fa-info-circle'></i> Check examples in <a href='https://github.com/plyush1993/MetaboCensoR/blob/main/AdductLists.md' target='_blank'>GitHub</a>.")
+    )
+  ),
+
+  conditionalPanel(
+    condition = "input.adduct_source == 'metabocensor'",
+
+    helpText(
+      "Combined adduct list from nontarget, enviPat, ",
+      "MetaboCoreUtils and MS1FA."
+    )
+  ),
+
+  helpText(
+    "Parent mass and charge are defined in the left sidebar. ",
+    "Use +1 for positive mode and -1 for negative mode."
+  )
+),
          fluidRow(
            column(12,
                   div(style = "display: flex; align-items: center; justify-content: center; margin-bottom: 15px;",
