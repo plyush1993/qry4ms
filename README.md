@@ -1,7 +1,7 @@
 [![Project Status: Inactive – The project has reached a stable, usable state but is no longer being actively developed; support/maintenance will be provided as time allows.](https://www.repostatus.org/badges/latest/inactive.svg)](https://www.repostatus.org/#inactive)
 [![](https://img.shields.io/badge/R≥4.1.2-5fb9ed.svg?style=flat&logo=r&logoColor=white?)](https://cran.r-project.org/index.html)
 [![License](https://img.shields.io/badge/GPLv3-indianred.svg?style=flat&maxAge=2678400)](https://choosealicense.com/licenses/gpl-3.0/)
-[![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.25108801.svg)](https://doi.org/10.5281/zenodo.25108801)
+[![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.25108800.svg)](https://doi.org/10.5281/zenodo.25108800)
 # qry4ms <img src="inst/www/qry4ms.png" align="right" height="180" width="160">
 
 ### Description :bookmark_tabs:
@@ -12,7 +12,7 @@ The [`Shiny App`](https://shiny.posit.co/) for making an MS query:
 - Static/Interactive MS1 & MS2 spectra.
 - Builds a mirror plot from the reference spectra, and calculates similarity and matched peaks based on [`MsCoreUtils`](https://bioconductor.org/packages/release/bioc/html/MsCoreUtils.html).
 - Computes Isotopic Pattern Distribution and Monoisotopic Mass for chemical formula based on [`envipat`](https://cran.r-project.org/web/packages/enviPat/index.html).
-- Calculates Adducts Map based on [`MetaboCoreUtils`](https://www.bioconductor.org/packages/release/bioc/html/MetaboCoreUtils.html).
+- Calculates Adducts Map based on [`MetaboCoreUtils`](https://www.bioconductor.org/packages/release/bioc/html/MetaboCoreUtils.html), [`nontarget`](https://cran.r-project.org/web/packages/nontarget/index.html), [`envipat`](https://cran.r-project.org/web/packages/enviPat/index.html), [`MS1FA`](https://github.com/RuibingS/MS1FA_RShiny_dashboard/tree/main), or `custom csv adduct list`.
 - Generates Molecular Formula based on [`Rdisop`](https://bioconductor.org/packages/release/bioc/html/Rdisop.html) by accurate mass or isotopic pattern.
 - Interprets MS1 spectra based on [`InterpretMSSpectrum`](https://cran.r-project.org/web/packages/InterpretMSSpectrum/index.html).
 - Calculates Mass Error.
