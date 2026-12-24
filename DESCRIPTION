@@ -30,12 +30,7 @@ Imports:
     ggrepel,
     Spec2Annot,
     data.table
-Remotes: 
-    bioc::Spectra,
-    bioc::MsBackendMgf,
-    bioc::MetaboCoreUtils,
-    bioc::MsCoreUtils,
-    bioc::Rdisop
+biocViews: MassSpectrometry, Metabolomics
 Depends: 
     R (>= 4.1.2)
 URL: https://github.com/plyush1993/qry4ms, https://plyush1993.shinyapps.io/qry4ms/
