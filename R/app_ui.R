@@ -8,6 +8,22 @@
 #' @import shinycssloaders
 #' @import plotly
 app_ui <- function() {
+
+  package_link <- function(name) {
+  urls <- c(
+    nontarget = "https://cran.r-project.org/web/packages/nontarget/index.html",
+    enviPat = "https://cran.r-project.org/web/packages/enviPat/index.html",
+    InterpretMSSpectrum = "https://cran.r-project.org/web/packages/InterpretMSSpectrum/index.html",
+    MsCoreUtils = "https://bioconductor.org/packages/release/bioc/html/MsCoreUtils.html",
+    MetaboCoreUtils = "https://bioconductor.org/packages/release/bioc/html/MetaboCoreUtils.html",
+    Rdisop = "https://bioconductor.org/packages/release/bioc/html/Rdisop.html",
+    MS1FA = "https://github.com/RuibingS/MS1FA_RShiny_dashboard",
+    MetaboCensoR = "https://github.com/plyush1993/MetaboCensoR",
+    Spec2Annot = "https://github.com/odisce/Spec2Annot"
+  )
+  tags$a(name, href = urls[[name]], target = "_blank", rel = "noopener noreferrer")
+}
+
 fluidPage(
   useShinyjs(),
 
@@ -338,7 +354,7 @@ div(
                 label = "?",
                 class = "btn-primary btn-s"),
           bsTooltip("btn",
-          title = "<b>For Dot Product calculation via <em>MsCoreUtils</em> package</b><br>Most commonly m = 0 and n = 0.5 are used<br>NIST Library Search uses m = 3 and n = 0.6<br>MassBank uses m = 2 and n = 0.5<br>", "right", trigger = "click", options = list(container = "body")
+          title = paste0("<b>For Dot Product calculation via <em>", as.character(package_link("MsCoreUtils")), "</em> package</b><br>Most commonly m = 0 and n = 0.5 are used<br>NIST Library Search uses m = 3 and n = 0.6<br>MassBank uses m = 2 and n = 0.5<br>"), "right", trigger = "click", options = list(container = "body")
           ),
              # Column 3 & 4: Scores (Closer together)
              column(5,
@@ -354,7 +370,7 @@ div(
                     )
              )
            ),
-          tags$small("Calculation is based on the MsCoreUtils R package.")
+          tags$small("Calculation is based on the ", package_link("MsCoreUtils"), " R package.")
          ),
          uiOutput("mirror_plot_ui") %>% withSpinner(color="#0066cc"),
         ),
@@ -397,7 +413,7 @@ div(
                                             class = "btn-info",
                                             style = "margin-top: 25px; width: 100%; font-weight: bold;"))
                    ),
-                   tags$small("Note: Type standard element symbols (e.g., C6H12O6). Case sensitive. Calculation is based on the envipat R package.")
+                   tags$small("Note: Type standard element symbols (e.g., C6H12O6). Case sensitive. Calculation is based on the ", package_link("enviPat"), " R package.")
                  ),
                  fluidRow(
                    column(12,
@@ -453,11 +469,17 @@ div(
   ),
 
   conditionalPanel(
+    condition = "input.adduct_source == 'metabocoreutils'",
+    helpText("Adducts are calculated using ", package_link("MetaboCoreUtils"), ".")
+  ),
+
+  conditionalPanel(
     condition = "input.adduct_source == 'metabocensor'",
 
     helpText(
-      "Combined adduct list from nontarget, enviPat, ",
-      "MetaboCoreUtils and MS1FA."
+      package_link("MetaboCensoR"), " combines adduct lists from ",
+      package_link("nontarget"), ", ", package_link("enviPat"), ", ",
+      package_link("MetaboCoreUtils"), " and ", package_link("MS1FA"), "."
     )
   ),
 
@@ -538,10 +560,10 @@ tabPanel(
     ),
 
     helpText(
-      paste0(
+      tagList(
         "Charge for adduct input is defined in the left sidebar. ",
         "Only +1 for [M+H]+ and -1 for [M-H]- are supported. ",
-        "Calculation is based on the Rdisop R package."
+        "Calculation is based on the ", package_link("Rdisop"), " R package."
       )
     ),
 
@@ -622,10 +644,10 @@ tabPanel(
     ),
 
     helpText(
-      paste0(
+      tagList(
         "Charge is taken from the left sidebar. ",
-        "Use Charge = 0 to allow Rdisop charge auto-detection.",
-        "Calculation is based on the Rdisop R package."
+        "Use Charge = 0 to allow ", package_link("Rdisop"), " charge auto-detection. ",
+        "Calculation is based on the ", package_link("Rdisop"), " R package."
       )
     ),
 
@@ -671,11 +693,33 @@ tabPanel(
 ),
 
 tabPanel("Interpret MS1",
+  br(),
+  conditionalPanel("input.ims_tab == 'loss'",
+    wellPanel(
+      tags$b(textOutput("ims_status", inline = TRUE)),
+      helpText("Set Charge in the sidebar to +1 for positive ESI or -1 for negative ESI. "),
+      fluidRow(
+        column(5, selectInput("ims_source", "Neutral loss list",
+          c("InterpretMSSpectrum (ESI)" = "esi", "MetaboCensoR" = "mc", "Custom CSV" = "csv"), selected = "mc")),
+        column(3, numericInput("ims_tol", "Loss tolerance (mDa)", 2, min = 0.001, step = 0.1)),
+        column(4, conditionalPanel("input.ims_source == 'csv'",
+          fileInput("ims_csv", "MetaboCensoR-format CSV", accept = ".csv")))),
+      conditionalPanel("input.ims_source == 'esi'",
+        helpText(package_link("InterpretMSSpectrum"), " uses its positive ESI list in both modes.")),
+      conditionalPanel("input.ims_source != 'esi'",
+        helpText(package_link("MetaboCensoR"), " format requires Accurate Mass, Neutral Loss, Formula, Pos and Neg. ", HTML("<i class='fa fa-info-circle'></i> Check examples in <a href='https://github.com/plyush1993/MetaboCensoR/blob/main/NeutralLossesLists.md' target='_blank'>GitHub</a>."),
+                 "Use + to include and - to exclude a loss in each mode. Use singly charged differences only. ",
+                 "Masses use the precision supplied in the list.")),
+      helpText("2 mDa = 0.002 Da. Rerun after changing inputs.")
+    )
+  ),
+  tabsetPanel(id = "ims_tab",
+    tabPanel("Adducts", value = "adduct",
 br(),
          wellPanel(
            fluidRow(
              column(4,
-                    p(tags$b("About:"), "This algorithm evaluates provided MS1 specta clusters to propose the most likely neutral mass and identifies adducts/isotopes automatically. Calculation is based on the InterpretMSSpectrum R package."),
+                    p(tags$b("About:"), "This algorithm evaluates provided MS1 specta clusters to propose the most likely neutral mass and identifies adducts/isotopes automatically. Calculation is based on the ", package_link("InterpretMSSpectrum"), " R package."),
              ),
              column(3,
                     radioButtons("fm_ionmode", "Ion Mode:",
@@ -704,6 +748,47 @@ br(),
          h4("Calculation Summary"),
          DTOutput("fm_summary_table")
 ),
+
+    tabPanel("Neutral losses", value = "loss",
+      br(),
+      p("Compare all MS1 peak pairs independently of formula prediction. ",
+        "Assumes the same singly charged ion type. A mass match alone does not establish fragmentation."),
+      actionButton("ims_match", "Find neutral losses", class = "btn-info"),
+      br(), br(),
+      textOutput("ims_count"),
+      helpText("Error (mDa) = 1000 × (higher m/z − lower m/z − reference mass)."),
+      DTOutput("ims_pairs") %>% withSpinner(color = "#0066cc")
+    )
+  )
+),
+  tabPanel("Annotate MS2",
+    br(),
+    wellPanel(
+      p("Find candidate elemental formulas for MS2 peaks with ",
+        package_link("Spec2Annot"), "."),
+      fluidRow(
+        column(6, textInput("annot_formula", "Neutral precursor formula (optional)",
+                            placeholder = "e.g. C10H12N5O6P", width = "100%")),
+        column(3, numericInput("annot_ppm", "Tolerance (ppm)",
+                               value = 5, min = 0.1, step = 0.1, width = "100%")),
+        column(3, actionButton("run_annot_ms2", "Annotate MS2",
+                               class = "btn-info",
+                               style = "margin-top:25px; width:100%; font-weight:bold;"))
+      ),
+      helpText("Providing a neutral formula limits the elements and atom counts ",
+               "searched and can speed up annotation. Leave it blank if unknown. ",
+               "For a formula-constrained search, ", package_link("Spec2Annot"),
+               " assumes [M+H]+ or [M-H]-."),
+      tags$b(textOutput("annot_ms2_status", inline = TRUE)),
+      helpText("Set polarity with the sign of Charge in the sidebar. ",
+               "Fragment ions are treated as singly charged.")
+    ),
+    h4("Candidate fragment formulas"),
+    textOutput("annot_ms2_summary"),
+    helpText("Slashes separate candidates in the same order across columns. ",
+             "A blank formula means no match within tolerance."),
+    DTOutput("annot_ms2_table") %>% withSpinner(color = "#0066cc")
+  ),
 
   tabPanel("Mass Error",
          br(),

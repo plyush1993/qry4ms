@@ -15,6 +15,8 @@
 #' @import MsCoreUtils
 #' @import Rdisop
 #' @import ggrepel
+#' @import Spec2Annot
+#' @import data.table
 app_server <- function(input, output, session) {
 
   download_base_name <- reactive({
@@ -1930,6 +1932,192 @@ output$rdisop_iso_table <- renderDT({
       digits = 7
     )
 }, server = FALSE)
+
+  # --- Annotate MS2 (Spec2Annot) ---
+  annot_request <- reactive({
+    df <- ms2_filtered()  # Passes the original spectrum through when both filters are off.
+    z <- input$charge
+    shiny::validate(
+      need(length(z) == 1L && is.finite(z) && z != 0 && z == trunc(z),
+           "Enter a nonzero integer Charge in the sidebar to set polarity."),
+      need(all(is.finite(df$mz) & df$mz > 0), "MS2 m/z values must be finite and positive."),
+      need(all(is.finite(df$intensity) & df$intensity >= 0) && any(df$intensity > 0),
+           "Use nonnegative MS2 intensities with at least one positive peak.")
+    )
+    list(peaks = df, polarity = as.integer(z > 0),
+         filtered = isTRUE(input$filter_ms2) || isTRUE(input$filter_ms2_pct),
+         formula = trimws(input$annot_formula), ppm = input$annot_ppm)
+  })
+
+  output$annot_ms2_status <- renderText({
+    x <- annot_request()
+    sprintf("%s MS2 | %d peaks | %s mode",
+            if (x$filtered) "Filtered" else "Raw", nrow(x$peaks),
+            if (x$polarity == 1L) "Positive" else "Negative")
+  })
+
+  annot_result <- eventReactive(input$run_annot_ms2, {
+    x <- annot_request()
+    shiny::validate(
+      need(length(x$ppm) == 1L && is.finite(x$ppm) && x$ppm > 0,
+           "Enter a positive tolerance in ppm."),
+      need(requireNamespace("Spec2Annot", quietly = TRUE),
+           "Install Spec2Annot from odisce/Spec2Annot to use this tab.")
+    )
+    compo <- x$formula
+    if (nzchar(compo)) {
+      shiny::validate(need(grepl("^([A-Z][a-z]?([1-9][0-9]{0,3})?)+$", compo),
+                           "Enter a neutral formula such as C6H12O6, without adducts or charge."))
+      symbols <- regmatches(compo, gregexpr("[A-Z][a-z]?", compo))[[1L]]
+      shiny::validate(need(all(symbols %in% Spec2Annot::Element$atomic_symb),
+                           "The precursor formula contains an unknown element."))
+    } else {
+      shiny::validate(need(utils::packageVersion("Spec2Annot") >= "1.3.7",
+                           "Enter a neutral formula or install Spec2Annot 1.3.7 or later to search without one."))
+      compo <- NULL
+    }
+
+    spectrum <- data.table::data.table(mz = x$peaks$mz, i = x$peaks$intensity)
+    ans <- tryCatch(
+      Spec2Annot::annotate_mz(input_spectrum = spectrum, ppm = x$ppm,
+                              polarity = x$polarity, compo = compo),
+      error = function(e) {
+        shiny::validate(need(FALSE, paste("MS2 annotation failed.", conditionMessage(e))))
+      }
+    )
+    # The zero-match result can also contain internal search columns.
+    tab <- as.data.frame(ans)[, c("mz", "i", "irel", "formula", "ppm", "DBE", "nrule", "senior")]
+    tab$irel <- 100 * tab$irel
+    list(request = x, table = tab)
+  })
+
+  annot_current <- reactive({
+    result <- annot_result()
+    if (identical(result$request, annot_request())) result$table else NULL
+  })
+
+  output$annot_ms2_summary <- renderText({
+    if (!isTruthy(input$run_annot_ms2)) return("Click Annotate MS2 to search the current spectrum.")
+    tab <- annot_current()
+    if (is.null(tab)) return("Inputs changed. Click Annotate MS2 to refresh the results.")
+    sprintf("%d of %d peaks have at least one candidate formula.",
+            sum(!is.na(tab$formula) & nzchar(tab$formula)), nrow(tab))
+  })
+
+  output$annot_ms2_table <- DT::renderDT({
+    tab <- annot_current()
+    req(!is.null(tab))
+    filename <- paste0(download_base_name(), "_MS2_annotations")
+    DT::datatable(tab, rownames = FALSE, extensions = "Buttons",
+      colnames = c("m/z", "Intensity", "Relative intensity (%)", "Ion formula",
+                   "Error (ppm)", "DBE", "Nitrogen rule", "Senior rule"),
+      options = list(dom = "Bfrtip", pageLength = 15, scrollX = TRUE,
+        buttons = list("copy",
+          list(extend = "csvHtml5", text = "Download CSV", filename = filename),
+          list(extend = "excelHtml5", text = "Download Excel", filename = filename))
+      )
+    ) %>% DT::formatRound("mz", 6) %>% DT::formatRound("irel", 2)
+  }, server = FALSE)
+
+  # ESI settings for pairwise neutral loss matching.
+  ims_mode <- reactive({
+    validate(need(input$charge %in% c(-1, 1),
+                  "Set sidebar Charge to +1 or -1 for singly charged MS1 interpretation."))
+    if (input$charge == 1) "positive" else "negative"
+  })
+  output$ims_status <- renderText({
+    mode <- ims_mode()
+    filtered <- isTRUE(input$filter_ms1) || isTRUE(input$filter_ms1_pct)
+    paste("ESI", mode, " | ", nrow(ms1_filtered()), if (filtered) "filtered MS1 peaks" else "raw MS1 peaks")
+  })
+
+  ims_losses <- reactive({
+    mode <- ims_mode()
+    src <- req(input$ims_source)
+    if (src == "esi") {
+      d <- InterpretMSSpectrum::neutral_losses_ESI
+      d$Name <- as.character(d$Name)
+      d$Formula <- as.character(d$Formula)
+      return(d)
+    }
+    if (src == "mc") {
+      # MetaboCensoR, neutral loss data (MS1FA & Fiehn). Single-charge rows only.
+      d <- read.csv(
+  system.file("www", "neutral_losses.csv", package = "qry4ms"),
+  check.names = FALSE,
+  stringsAsFactors = FALSE,
+  strip.white = TRUE
+)
+    } else {
+      validate(need(input$ims_csv, "Upload a neutral loss CSV first."))
+      d <- tryCatch(read.csv(input$ims_csv$datapath, check.names = FALSE,
+                             stringsAsFactors = FALSE, strip.white = TRUE),
+                    error = function(e) NULL)
+    }
+    fields <- c("Accurate Mass", "Neutral Loss", "Formula", "Pos", "Neg")
+    validate(need(all(fields %in% names(d)), paste("CSV requires", paste(fields, collapse = ", "))))
+    flag <- trimws(d[[if (mode == "positive") "Pos" else "Neg"]])
+    d <- d[flag %in% "+" & !grepl("/", d$Formula, fixed = TRUE), , drop = FALSE]
+    out <- data.frame(Name = trimws(d[["Neutral Loss"]]), Formula = trimws(d$Formula),
+                      Mass = suppressWarnings(as.numeric(d[["Accurate Mass"]])))
+    validate(need(nrow(out) > 0, paste("No singly charged losses marked + for", mode, "mode.")),
+             need(!anyNA(out) && all(is.finite(out$Mass) & out$Mass > 0) &&
+                      all(nzchar(out$Name) & nzchar(out$Formula)),
+                  "Check loss names, formulas and positive masses in the CSV."))
+    unique(out)
+  })
+
+  ims_data <- reactive({
+    mode <- ims_mode()
+    df <- ms1_filtered()
+    validate(need(is.finite(input$ims_tol) && input$ims_tol > 0, "Enter a positive loss tolerance."),
+             need(all(is.finite(df$mz) & df$mz > 0 & is.finite(df$intensity) & df$intensity >= 0) &&
+                  any(df$intensity > 0), "Check MS1 masses and intensities."))
+    list(spec = as.matrix(df[order(df$mz), c("mz","intensity"), drop = FALSE]),
+         mode = mode, losses = ims_losses(), tol = input$ims_tol, source = input$ims_source)
+  })
+
+  ims_matches <- eventReactive(input$ims_match, {
+    x <- ims_data()
+    mz <- x$spec[, 1]
+    validate(need(length(mz) >= 2, "At least two MS1 peaks are required."))
+    # Binary searches avoid constructing an N by N mass difference matrix.
+    hits <- lapply(seq_len(nrow(x$losses)), function(k) {
+      loss <- x$losses[k, ]
+      target <- mz + loss$Mass
+      lo <- pmax(seq_along(mz), findInterval(target - x$tol / 1000, mz, left.open = TRUE))
+      hi <- findInterval(target + x$tol / 1000, mz)
+      i <- which(hi > lo)
+      if (!length(i)) return(NULL)
+      j <- sequence(hi[i] - lo[i], from = lo[i] + 1L)
+      i <- rep(i, hi[i] - lo[i])
+      delta <- mz[j] - mz[i]
+      data.frame(Higher_mz = mz[j], Lower_mz = mz[i], Delta_Da = delta,
+                 Loss = loss$Name, Formula = loss$Formula, Reference_Da = loss$Mass,
+                 Error_mDa = (delta - loss$Mass) * 1000)
+    })
+    ans <- do.call(rbind, hits)
+    if (!is.null(ans)) ans <- ans[order(abs(ans$Error_mDa)), , drop = FALSE]
+    list(request = x, rows = ans)
+  })
+  ims_current_pairs <- reactive({
+    z <- ims_matches()
+    validate(need(identical(z$request, ims_data()), "Inputs changed. Click Find neutral losses again."))
+    z$rows
+  })
+  output$ims_count <- renderText({
+    z <- ims_current_pairs()
+    paste(if (is.null(z)) 0 else nrow(z), "candidate loss matches across", nrow(ims_losses()), "reference entries.")
+  })
+  ims_dt <- function(d) {
+    DT::datatable(d, rownames = FALSE, extensions = "Buttons",
+      options = list(dom = "Bfrtip", buttons = c("copy", "csv", "excel"), scrollX = TRUE, order = list()))
+  }
+  output$ims_pairs <- renderDT({
+    z <- ims_current_pairs()
+    req(!is.null(z))
+    DT::formatRound(ims_dt(z), c("Higher_mz","Lower_mz","Delta_Da","Reference_Da","Error_mDa"), 6)
+  }, server = FALSE)
 
 # 1. Execute findMAIN algorithm on button click
   fm_results <- eventReactive(input$run_findmain, {
